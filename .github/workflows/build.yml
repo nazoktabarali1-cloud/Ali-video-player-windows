@@ -1,0 +1,76 @@
+name: Build Ali Player Windows
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore dependencies
+        shell: pwsh
+        run: |
+          dotnet restore AliPlayer.csproj 2>&1 | Tee-Object -FilePath restore.log
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "========================================" -ForegroundColor Red
+            Write-Host "BUILD ERROR SUMMARY (RESTORE FAILED):" -ForegroundColor Red
+            Get-Content restore.log | Select-String -Pattern "error |ERROR" | Select-Object -Last 20
+            Write-Host "========================================" -ForegroundColor Red
+            exit 1
+          }
+
+      - name: Build and Publish (Windows x64)
+        shell: pwsh
+        run: |
+          dotnet publish AliPlayer.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishReadyToRun=false `
+            -p:DebugType=None `
+            -o ./publish 2>&1 | Tee-Object -FilePath build.log
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "========================================" -ForegroundColor Red
+            Write-Host "BUILD ERROR SUMMARY (PUBLISH FAILED):" -ForegroundColor Red
+            Get-Content build.log | Select-String -Pattern "error |ERROR|CS\d{4}|MSB\d{4}" | Select-Object -Last 25
+            Write-Host "========================================" -ForegroundColor Red
+            exit 1
+          }
+
+      - name: Package Portable ZIP
+        shell: pwsh
+        run: |
+          $version = "v1.0.$env:GITHUB_RUN_NUMBER"
+          "RELEASE_TAG=$version" >> $env:GITHUB_ENV
+          Compress-Archive -Path ./publish/* -DestinationPath "./AliPlayer-Windows-x64-$version.zip" -Force
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AliPlayer-Windows-x64
+          path: ./AliPlayer-Windows-x64-*.zip
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: Ali Player Windows ${{ env.RELEASE_TAG }}
+          files: ./AliPlayer-Windows-x64-*.zip
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
