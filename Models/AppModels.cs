@@ -13,6 +13,13 @@ public enum AppLanguage
     EN
 }
 
+public enum LoopMode
+{
+    Off,
+    One,
+    All
+}
+
 public class AppSettings
 {
     public AppLanguage Language { get; set; } = AppLanguage.FA;
@@ -21,10 +28,15 @@ public class AppSettings
     public string SubtitleFont { get; set; } = "Tahoma";
     public int SubtitleSize { get; set; } = 22;
     public long SubtitleDelayMs { get; set; } = 0;
+    public long AudioDelayMs { get; set; } = 0;
     public int DefaultVolume { get; set; } = 100;
     public bool ShowStatsOverlay { get; set; } = true;
     public bool AutoPlayNext { get; set; } = true;
+    public bool ShufflePlaylist { get; set; } = false;
+    public LoopMode Loop { get; set; } = LoopMode.Off;
     public string AspectRatio { get; set; } = "Auto";
+    public string CropGeometry { get; set; } = "Default";
+    public bool AlwaysOnTop { get; set; } = false;
 }
 
 public class BookmarkItem
