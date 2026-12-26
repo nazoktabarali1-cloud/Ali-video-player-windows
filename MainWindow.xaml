@@ -3,10 +3,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
         Title="Ali Player - Windows 4K"
-        Width="1320"
-        Height="780"
-        MinWidth="920"
-        MinHeight="560"
+        Width="1360"
+        Height="790"
+        MinWidth="380"
+        MinHeight="240"
         Background="#000000"
         AllowDrop="True"
         Drop="Window_Drop"
@@ -14,6 +14,7 @@
         KeyDown="Window_KeyDown"
         KeyUp="Window_KeyUp"
         MouseWheel="Window_MouseWheel"
+        MouseMove="Window_MouseMove"
         Closing="Window_Closing">
 
     <Grid Background="#000000">
@@ -45,10 +46,10 @@
                 </StackPanel>
 
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock x:Name="LblAspect" Text="نسبت:" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="6,0,4,0" />
+                    <TextBlock x:Name="LblAspect" Text="نسبت:" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="6,0,3,0" />
                     <ComboBox x:Name="CmbAspect"
                               Style="{StaticResource GlassComboBox}"
-                              Width="72"
+                              Width="68"
                               FlowDirection="LeftToRight"
                               SelectionChanged="CmbAspect_SelectionChanged">
                         <ComboBoxItem Content="Auto" Tag="Auto" IsSelected="True" />
@@ -58,10 +59,10 @@
                         <ComboBoxItem Content="1:1" Tag="1:1" />
                     </ComboBox>
 
-                    <TextBlock x:Name="LblDecoder" Text="دیکودر:" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="8,0,4,0" />
+                    <TextBlock x:Name="LblDecoder" Text="دیکودر:" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="6,0,3,0" />
                     <ComboBox x:Name="CmbDecoder"
                               Style="{StaticResource GlassComboBox}"
-                              Width="76"
+                              Width="72"
                               FlowDirection="LeftToRight"
                               SelectionChanged="CmbDecoder_SelectionChanged">
                         <ComboBoxItem Content="HW+" Tag="HWPlus" IsSelected="True" />
@@ -69,6 +70,8 @@
                         <ComboBoxItem Content="SW" Tag="SW" />
                     </ComboBox>
 
+                    <Button x:Name="BtnPinTop" Style="{StaticResource GlassButton}" Content="📌" ToolTip="Always on Top" Click="BtnPinTop_Click" />
+                    <Button x:Name="BtnMini" Style="{StaticResource GlassButton}" Content="PiP" FlowDirection="LeftToRight" Click="BtnMini_Click" />
                     <Button x:Name="BtnDualPlay" Style="{StaticResource GlassButton}" Content="Dual Play" FlowDirection="LeftToRight" Click="BtnDualPlay_Click" />
                     <Button x:Name="BtnStats" Style="{StaticResource GlassButton}" Content="آمار" Click="BtnStats_Click" />
                     <Button x:Name="BtnLang" Style="{StaticResource GlassButton}" Content="EN" FlowDirection="LeftToRight" Click="BtnLang_Click" />
@@ -162,6 +165,10 @@
                     <TabItem x:Name="TabPlaylist" Header="لیست پخش">
                         <DockPanel Margin="0,8,0,0">
                             <StackPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <Button x:Name="BtnLoopMode" Style="{StaticResource GlassButton}" Content="Loop: Off" FlowDirection="LeftToRight" Click="BtnLoopMode_Click" />
+                                    <Button x:Name="BtnShuffle" Style="{StaticResource GlassButton}" Content="Shuffle: Off" FlowDirection="LeftToRight" Click="BtnShuffle_Click" />
+                                </StackPanel>
                                 <CheckBox x:Name="ChkAutoNext" Content="پخش خودکار بعدی" Foreground="{StaticResource TextPrimary}" IsChecked="True" Margin="0,0,0,6" Checked="ChkAutoNext_Changed" Unchecked="ChkAutoNext_Changed" />
                                 <Button x:Name="BtnClearPlaylist" Style="{StaticResource GlassButton}" Content="پاک‌سازی لیست" Click="BtnClearPlaylist_Click" />
                             </StackPanel>
@@ -196,6 +203,9 @@
 
                                 <TextBlock x:Name="LblAudioTrack" Text="ترک صدا (دوبله):" Foreground="{StaticResource TextPrimary}" Margin="0,2,0,2" />
                                 <ComboBox x:Name="CmbAudioTracks" Style="{StaticResource GlassComboBox}" FlowDirection="LeftToRight" SelectionChanged="CmbAudioTracks_SelectionChanged" />
+
+                                <TextBlock x:Name="LblAudioDelay" Text="تاخیر صدا (ms): 0" Foreground="{StaticResource TextPrimary}" Margin="0,6,0,2" />
+                                <Slider x:Name="SldAudioDelay" Minimum="-5000" Maximum="5000" Value="0" Style="{StaticResource ModernSlider}" ValueChanged="SldAudioDelay_ValueChanged" />
 
                                 <TextBlock x:Name="LblSubTrack" Text="زیرنویس داخلی:" Foreground="{StaticResource TextPrimary}" Margin="0,6,0,2" />
                                 <ComboBox x:Name="CmbSubTracks" Style="{StaticResource GlassComboBox}" FlowDirection="LeftToRight" SelectionChanged="CmbSubTracks_SelectionChanged" />
@@ -240,24 +250,63 @@
                         </ScrollViewer>
                     </TabItem>
 
-                    <!-- Buffering & Sleep Timer Tab -->
-                    <TabItem x:Name="TabSettings" Header="بافر / تایمر">
-                        <StackPanel Margin="0,8,0,0">
-                            <TextBlock x:Name="LblCache" Text="بافر شبکه (ms):" Foreground="{StaticResource TextPrimary}" Margin="0,0,0,2" />
-                            <TextBox x:Name="TxtCacheMs" Style="{StaticResource GlassTextBox}" Text="1500" FlowDirection="LeftToRight" />
-                            <Button x:Name="BtnApplyCache" Style="{StaticResource GlassButton}" Content="ذخیره و اعمال بافر" Margin="0,6,0,14" Click="BtnApplyCache_Click" />
+                    <!-- Video Filters, Chapters, Buffering & Sleep Timer Tab -->
+                    <TabItem x:Name="TabSettings" Header="تصویر / تایمر">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel Margin="0,8,0,0">
+                                <TextBlock x:Name="LblVideoAdjust" Text="تنظیمات رنگ و تصویر" Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold" Margin="0,0,0,4" />
+                                <CheckBox x:Name="ChkVideoAdjust" Content="فعال‌سازی فیلتر تصویر" Foreground="{StaticResource TextPrimary}" Margin="0,0,0,6" Checked="VideoAdjust_Changed" Unchecked="VideoAdjust_Changed" />
+                                <WrapPanel Margin="0,0,0,6" FlowDirection="LeftToRight">
+                                    <Button Style="{StaticResource GlassButton}" Content="Default" Padding="6,3" Margin="2" Tag="Default" Click="BtnColorPreset_Click" />
+                                    <Button Style="{StaticResource GlassButton}" Content="Cinema" Padding="6,3" Margin="2" Tag="Cinema" Click="BtnColorPreset_Click" />
+                                    <Button Style="{StaticResource GlassButton}" Content="Vivid" Padding="6,3" Margin="2" Tag="Vivid" Click="BtnColorPreset_Click" />
+                                    <Button Style="{StaticResource GlassButton}" Content="B&amp;W" Padding="6,3" Margin="2" Tag="BW" Click="BtnColorPreset_Click" />
+                                </WrapPanel>
+                                <TextBlock Text="Brightness" Foreground="{StaticResource TextSecondary}" FontSize="11" FlowDirection="LeftToRight" />
+                                <Slider x:Name="SldBrightness" Minimum="0" Maximum="2" Value="1" Style="{StaticResource ModernSlider}" ValueChanged="VideoAdjust_Changed" />
+                                <TextBlock Text="Contrast" Foreground="{StaticResource TextSecondary}" FontSize="11" FlowDirection="LeftToRight" />
+                                <Slider x:Name="SldContrast" Minimum="0" Maximum="2" Value="1" Style="{StaticResource ModernSlider}" ValueChanged="VideoAdjust_Changed" />
+                                <TextBlock Text="Saturation" Foreground="{StaticResource TextSecondary}" FontSize="11" FlowDirection="LeftToRight" />
+                                <Slider x:Name="SldSaturation" Minimum="0" Maximum="3" Value="1" Style="{StaticResource ModernSlider}" ValueChanged="VideoAdjust_Changed" />
+                                <TextBlock Text="Hue" Foreground="{StaticResource TextSecondary}" FontSize="11" FlowDirection="LeftToRight" />
+                                <Slider x:Name="SldHue" Minimum="-180" Maximum="180" Value="0" Style="{StaticResource ModernSlider}" ValueChanged="VideoAdjust_Changed" />
+                                <TextBlock Text="Gamma" Foreground="{StaticResource TextSecondary}" FontSize="11" FlowDirection="LeftToRight" />
+                                <Slider x:Name="SldGamma" Minimum="0.2" Maximum="5" Value="1" Style="{StaticResource ModernSlider}" ValueChanged="VideoAdjust_Changed" />
 
-                            <Separator Background="{StaticResource GlassBorder}" Margin="0,4" />
-                            <TextBlock x:Name="LblSleepTitle" Text="تایمر خواب (دقیقه)" Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold" Margin="0,6,0,4" />
-                            <WrapPanel Margin="0,0,0,6">
-                                <Button Style="{StaticResource GlassButton}" Content="15m" FlowDirection="LeftToRight" Margin="2" Click="BtnSleepPreset_Click" Tag="15" />
-                                <Button Style="{StaticResource GlassButton}" Content="30m" FlowDirection="LeftToRight" Margin="2" Click="BtnSleepPreset_Click" Tag="30" />
-                                <Button Style="{StaticResource GlassButton}" Content="60m" FlowDirection="LeftToRight" Margin="2" Click="BtnSleepPreset_Click" Tag="60" />
-                                <Button Style="{StaticResource GlassButton}" Content="90m" FlowDirection="LeftToRight" Margin="2" Click="BtnSleepPreset_Click" Tag="90" />
-                                <Button x:Name="BtnSleepCancel" Style="{StaticResource GlassButton}" Content="لغو" Margin="2" Click="BtnSleepCancel_Click" />
-                            </WrapPanel>
-                            <TextBlock x:Name="TxtSleepStatus" Text="غیرفعال" Foreground="{StaticResource TextSecondary}" />
-                        </StackPanel>
+                                <TextBlock x:Name="LblCrop" Text="برش تصویر (Crop):" Foreground="{StaticResource TextPrimary}" Margin="0,8,0,2" />
+                                <ComboBox x:Name="CmbCrop" Style="{StaticResource GlassComboBox}" FlowDirection="LeftToRight" SelectionChanged="CmbCrop_SelectionChanged">
+                                    <ComboBoxItem Content="Default" Tag="Default" IsSelected="True" />
+                                    <ComboBoxItem Content="16:9" Tag="16:9" />
+                                    <ComboBoxItem Content="4:3" Tag="4:3" />
+                                    <ComboBoxItem Content="21:9" Tag="21:9" />
+                                    <ComboBoxItem Content="16:10" Tag="16:10" />
+                                </ComboBox>
+
+                                <Separator Background="{StaticResource GlassBorder}" Margin="0,10" />
+                                <TextBlock x:Name="LblChapters" Text="فصل‌ها (Chapters)" Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold" Margin="0,0,0,4" />
+                                <StackPanel Orientation="Horizontal" FlowDirection="LeftToRight" Margin="0,0,0,4">
+                                    <Button Style="{StaticResource GlassButton}" Content="⏮ Ch" Click="BtnPrevChapter_Click" />
+                                    <Button Style="{StaticResource GlassButton}" Content="Ch ⏭" Click="BtnNextChapter_Click" />
+                                    <TextBlock x:Name="TxtChapterInfo" Text="- / -" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="8,0,0,0" FontFamily="Consolas" />
+                                </StackPanel>
+
+                                <Separator Background="{StaticResource GlassBorder}" Margin="0,10" />
+                                <TextBlock x:Name="LblCache" Text="بافر شبکه (ms):" Foreground="{StaticResource TextPrimary}" Margin="0,0,0,2" />
+                                <TextBox x:Name="TxtCacheMs" Style="{StaticResource GlassTextBox}" Text="1500" FlowDirection="LeftToRight" />
+                                <Button x:Name="BtnApplyCache" Style="{StaticResource GlassButton}" Content="ذخیره و اعمال بافر" Margin="0,6,0,10" Click="BtnApplyCache_Click" />
+
+                                <Separator Background="{StaticResource GlassBorder}" Margin="0,4" />
+                                <TextBlock x:Name="LblSleepTitle" Text="تایمر خواب (دقیقه)" Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold" Margin="0,6,0,4" />
+                                <WrapPanel Margin="0,0,0,6">
+                                    <Button Style="{StaticResource GlassButton}" Content="15m" FlowDirection="LeftToRight" Margin="2" Click="BtnSleepPreset_Click" Tag="15" />
+                                    <Button Style="{StaticResource GlassButton}" Content="30m" FlowDirection="LeftToRight" Margin="2" Click="BtnSleepPreset_Click" Tag="30" />
+                                    <Button Style="{StaticResource GlassButton}" Content="60m" FlowDirection="LeftToRight" Margin="2" Click="BtnSleepPreset_Click" Tag="60" />
+                                    <Button Style="{StaticResource GlassButton}" Content="90m" FlowDirection="LeftToRight" Margin="2" Click="BtnSleepPreset_Click" Tag="90" />
+                                    <Button x:Name="BtnSleepCancel" Style="{StaticResource GlassButton}" Content="لغو" Margin="2" Click="BtnSleepCancel_Click" />
+                                </WrapPanel>
+                                <TextBlock x:Name="TxtSleepStatus" Text="غیرفعال" Foreground="{StaticResource TextSecondary}" />
+                            </StackPanel>
+                        </ScrollViewer>
                     </TabItem>
                 </TabControl>
             </Border>
