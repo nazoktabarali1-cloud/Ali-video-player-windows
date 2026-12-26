@@ -23,6 +23,8 @@ public class AppSettings
     public long SubtitleDelayMs { get; set; } = 0;
     public int DefaultVolume { get; set; } = 100;
     public bool ShowStatsOverlay { get; set; } = true;
+    public bool AutoPlayNext { get; set; } = true;
+    public string AspectRatio { get; set; } = "Auto";
 }
 
 public class BookmarkItem
