@@ -74,6 +74,7 @@ public class PlayerService : IDisposable
         var oldPos = PrimaryPlayer.Time;
         var wasPlaying = PrimaryPlayer.IsPlaying;
         var oldRatio = PrimaryPlayer.AspectRatio;
+        var oldCrop = PrimaryPlayer.CropGeometry;
 
         PrimaryPlayer.Stop();
         SecondaryPlayer.Stop();
@@ -86,6 +87,7 @@ public class PlayerService : IDisposable
         SecondaryPlayer = new MediaPlayer(LibVlc);
         PrimaryPlayer.SetEqualizer(Equalizer);
         PrimaryPlayer.AspectRatio = oldRatio;
+        PrimaryPlayer.CropGeometry = oldCrop;
         PrimaryPlayer.EndReached += (_, _) => PrimaryEnded?.Invoke();
 
         if (!string.IsNullOrEmpty(oldPath))
@@ -148,15 +150,44 @@ public class PlayerService : IDisposable
         PrimaryPlayer.AspectRatio = ratio == "Auto" ? null : ratio;
     }
 
+    public void SetCropGeometry(string crop)
+    {
+        PrimaryPlayer.CropGeometry = crop == "Default" ? null : crop;
+    }
+
     public bool LoadSubtitle(string subtitlePath)
     {
         if (!File.Exists(subtitlePath)) return false;
         return PrimaryPlayer.AddSlave(MediaSlaveType.Subtitle, new Uri(subtitlePath).AbsoluteUri, true);
     }
 
-    public void SetSubtitleDelayMs(long delayMs)
+    public void SetSubtitleDelayMs(long delayMs) => PrimaryPlayer.SetSpuDelay(delayMs * 1000);
+    public void SetAudioDelayMs(long delayMs) => PrimaryPlayer.SetAudioDelay(delayMs * 1000);
+
+    public void ApplyVideoAdjustments(bool enable, float brightness, float contrast, float saturation, float hue, float gamma)
     {
-        PrimaryPlayer.SetSpuDelay(delayMs * 1000);
+        PrimaryPlayer.SetAdjustInt(VideoAdjustOption.Enable, enable ? 1 : 0);
+        if (!enable) return;
+        PrimaryPlayer.SetAdjustFloat(VideoAdjustOption.Brightness, brightness);
+        PrimaryPlayer.SetAdjustFloat(VideoAdjustOption.Contrast, contrast);
+        PrimaryPlayer.SetAdjustFloat(VideoAdjustOption.Saturation, saturation);
+        PrimaryPlayer.SetAdjustFloat(VideoAdjustOption.Hue, hue);
+        PrimaryPlayer.SetAdjustFloat(VideoAdjustOption.Gamma, gamma);
+    }
+
+    public void NextChapter()
+    {
+        if (PrimaryPlayer.ChapterCount > 0) PrimaryPlayer.NextChapter();
+    }
+
+    public void PreviousChapter()
+    {
+        if (PrimaryPlayer.ChapterCount > 0) PrimaryPlayer.PreviousChapter();
+    }
+
+    public (int current, int total) GetChapterInfo()
+    {
+        return (PrimaryPlayer.Chapter, PrimaryPlayer.ChapterCount);
     }
 
     public void ApplyEqualizer(float preampDb, float[] bandGains)
