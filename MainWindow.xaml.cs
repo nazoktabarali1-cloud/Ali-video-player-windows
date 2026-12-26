@@ -29,12 +29,15 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _uiTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(2.5) };
     private readonly DispatcherTimer _sleepTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _idleTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+    private readonly Random _rng = new();
 
     private bool _isSeeking;
     private bool _isLocked;
     private bool _isDrawerOpen;
     private bool _isDualPlay;
     private bool _isFullscreen;
+    private bool _isMiniMode;
     private bool _isHolding2x;
     private float _rateBefore2x = 1.0f;
     private int _currentPlaylistIndex = -1;
@@ -42,6 +45,7 @@ public partial class MainWindow : Window
     private TimeSpan _sleepRemaining = TimeSpan.Zero;
     private WindowStyle _prevStyle;
     private WindowState _prevState;
+    private double _prevWidth, _prevHeight, _prevLeft, _prevTop;
     private bool _suppressUiEvents = true;
 
     public MainWindow()
@@ -68,15 +72,38 @@ public partial class MainWindow : Window
         };
 
         _sleepTimer.Tick += SleepTimer_Tick;
+
+        _idleTimer.Tick += (_, _) =>
+        {
+            if (_isFullscreen && !_isDrawerOpen)
+                BottomBar.Visibility = Visibility.Collapsed;
+            _idleTimer.Stop();
+        };
+
         _suppressUiEvents = false;
+
+        // Handle command-line file launch (Open With)
+        if (App.StartupArgs.Length > 0 && File.Exists(App.StartupArgs[0]))
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => PlayPath(App.StartupArgs[0]));
+        }
     }
 
     private void OnPrimaryEnded()
     {
         Dispatcher.BeginInvoke(() =>
         {
-            if (_storage.Data.Settings.AutoPlayNext && _storage.Data.Playlist.Count > 0)
+            var s = _storage.Data.Settings;
+            if (s.Loop == LoopMode.One && !string.IsNullOrEmpty(_player.CurrentPath))
+            {
+                PlayPath(_player.CurrentPath, 0);
+                return;
+            }
+
+            if ((s.AutoPlayNext || s.Loop == LoopMode.All) && _storage.Data.Playlist.Count > 0)
+            {
                 PlayNextInPlaylist();
+            }
         });
     }
 
@@ -86,10 +113,14 @@ public partial class MainWindow : Window
         TxtSubFont.Text = s.SubtitleFont;
         SldSubSize.Value = s.SubtitleSize;
         SldSubDelay.Value = s.SubtitleDelayMs;
+        SldAudioDelay.Value = s.AudioDelayMs;
         TxtCacheMs.Text = s.NetworkCachingMs.ToString();
         SldVolume.Value = s.DefaultVolume;
         ChkAutoNext.IsChecked = s.AutoPlayNext;
+        Topmost = s.AlwaysOnTop;
         StatsOverlay.Visibility = s.ShowStatsOverlay ? Visibility.Visible : Visibility.Collapsed;
+        BtnLoopMode.Content = $"Loop: {s.Loop}";
+        BtnShuffle.Content = s.ShufflePlaylist ? "Shuffle: On" : "Shuffle: Off";
 
         foreach (ComboBoxItem item in CmbDecoder.Items)
         {
@@ -109,6 +140,16 @@ public partial class MainWindow : Window
             }
         }
         _player.SetAspectRatio(s.AspectRatio);
+
+        foreach (ComboBoxItem item in CmbCrop.Items)
+        {
+            if (item.Tag?.ToString() == s.CropGeometry)
+            {
+                CmbCrop.SelectedItem = item;
+                break;
+            }
+        }
+        _player.SetCropGeometry(s.CropGeometry);
     }
 
     private void ApplyLanguage(AppLanguage lang)
@@ -128,7 +169,7 @@ public partial class MainWindow : Window
         TabPlaylist.Header = fa ? "لیست پخش" : "Playlist";
         TabHistory.Header = fa ? "تاریخچه / نشان" : "History / Marks";
         TabSubAudio.Header = fa ? "زیرنویس / صدا" : "Sub / Audio";
-        TabSettings.Header = fa ? "بافر / تایمر" : "Buffer / Timer";
+        TabSettings.Header = fa ? "تصویر / تایمر" : "Video / Timer";
 
         ChkAutoNext.Content = fa ? "پخش خودکار بعدی" : "Auto-play next";
         BtnClearPlaylist.Content = fa ? "پاک‌سازی لیست" : "Clear Playlist";
@@ -146,6 +187,10 @@ public partial class MainWindow : Window
         BtnApplySubSettings.Content = fa ? "اعمال تنظیمات زیرنویس" : "Apply Subtitle Settings";
         BtnResetEq.Content = fa ? "ریست اکولایزر" : "Reset EQ";
 
+        LblVideoAdjust.Text = fa ? "تنظیمات رنگ و تصویر" : "Video & Color Adjustments";
+        ChkVideoAdjust.Content = fa ? "فعال‌سازی فیلتر تصویر" : "Enable video filters";
+        LblCrop.Text = fa ? "برش تصویر (Crop):" : "Crop Geometry:";
+        LblChapters.Text = fa ? "فصل‌ها (Chapters)" : "Chapters";
         LblCache.Text = fa ? "بافر شبکه (ms):" : "Network Buffer (ms):";
         BtnApplyCache.Content = fa ? "ذخیره و اعمال بافر" : "Save & Apply Buffer";
         LblSleepTitle.Text = fa ? "تایمر خواب (دقیقه)" : "Sleep Timer (min)";
@@ -171,7 +216,6 @@ public partial class MainWindow : Window
     {
         var p = _player.PrimaryPlayer;
 
-        // Keep screen awake during playback
         if (p.IsPlaying)
             SetThreadExecutionState(EXECUTION_STATE.ES_CONTINUOUS | EXECUTION_STATE.ES_DISPLAY_REQUIRED | EXECUTION_STATE.ES_SYSTEM_REQUIRED);
         else
@@ -186,6 +230,9 @@ public partial class MainWindow : Window
         TxtCurrentTime.Text = TimeSpan.FromMilliseconds(Math.Max(0, p.Time)).ToString(@"hh\:mm\:ss");
         TxtTotalTime.Text = TimeSpan.FromMilliseconds(Math.Max(0, p.Length)).ToString(@"hh\:mm\:ss");
         UpdatePlayButtonText();
+
+        var (curCh, totCh) = _player.GetChapterInfo();
+        TxtChapterInfo.Text = totCh > 0 ? $"{curCh + 1} / {totCh}" : "- / -";
 
         // A-B Repeat
         if (_player.RepeatA.HasValue && _player.RepeatB.HasValue && _player.RepeatB > _player.RepeatA)
@@ -239,7 +286,6 @@ public partial class MainWindow : Window
         _storage.AddOrUpdateHistory(path, seekMs, _player.PrimaryPlayer.Length);
         RefreshLists();
 
-        // Refresh tracks slightly after playback begins
         var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.2) };
         t.Tick += (_, _) =>
         {
@@ -355,7 +401,7 @@ public partial class MainWindow : Window
         _storage.Save();
         _currentPlaylistIndex = 0;
         RefreshLists();
-        DrawerCol.Width = new GridLength(310);
+        DrawerCol.Width = new GridLength(320);
         _isDrawerOpen = true;
         DrawerTabs.SelectedIndex = 0;
         PlayPath(items[0].UrlOrPath);
@@ -364,8 +410,22 @@ public partial class MainWindow : Window
 
     private void PlayNextInPlaylist()
     {
-        if (_storage.Data.Playlist.Count == 0) return;
-        _currentPlaylistIndex = (_currentPlaylistIndex + 1) % _storage.Data.Playlist.Count;
+        int count = _storage.Data.Playlist.Count;
+        if (count == 0) return;
+
+        if (_storage.Data.Settings.ShufflePlaylist && count > 1)
+        {
+            int next;
+            do { next = _rng.Next(count); } while (next == _currentPlaylistIndex);
+            _currentPlaylistIndex = next;
+        }
+        else
+        {
+            if (_currentPlaylistIndex + 1 >= count && _storage.Data.Settings.Loop == LoopMode.Off)
+                return;
+            _currentPlaylistIndex = (_currentPlaylistIndex + 1) % count;
+        }
+
         LstPlaylist.SelectedIndex = _currentPlaylistIndex;
         PlayPath(_storage.Data.Playlist[_currentPlaylistIndex].UrlOrPath);
     }
@@ -381,6 +441,29 @@ public partial class MainWindow : Window
 
     private void BtnNext_Click(object sender, RoutedEventArgs e) => PlayNextInPlaylist();
     private void BtnPrev_Click(object sender, RoutedEventArgs e) => PlayPrevInPlaylist();
+
+    private void BtnLoopMode_Click(object sender, RoutedEventArgs e)
+    {
+        var next = _storage.Data.Settings.Loop switch
+        {
+            LoopMode.Off => LoopMode.All,
+            LoopMode.All => LoopMode.One,
+            _ => LoopMode.Off
+        };
+        _storage.Data.Settings.Loop = next;
+        _storage.Save();
+        BtnLoopMode.Content = $"Loop: {next}";
+        ShowToast($"Loop: {next}");
+    }
+
+    private void BtnShuffle_Click(object sender, RoutedEventArgs e)
+    {
+        _storage.Data.Settings.ShufflePlaylist = !_storage.Data.Settings.ShufflePlaylist;
+        _storage.Save();
+        bool on = _storage.Data.Settings.ShufflePlaylist;
+        BtnShuffle.Content = on ? "Shuffle: On" : "Shuffle: Off";
+        ShowToast(on ? "Shuffle ON" : "Shuffle OFF");
+    }
 
     private void ChkAutoNext_Changed(object sender, RoutedEventArgs e)
     {
@@ -455,6 +538,16 @@ public partial class MainWindow : Window
     private void VideoArea_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ClickCount == 2 && !_isLocked) ToggleFullscreen();
+    }
+
+    private void Window_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (_isFullscreen)
+        {
+            BottomBar.Visibility = Visibility.Visible;
+            _idleTimer.Stop();
+            _idleTimer.Start();
+        }
     }
 
     // ---- Volume & Boost ----
@@ -578,7 +671,7 @@ public partial class MainWindow : Window
         }
     }
 
-    // ---- Decoder / Aspect / Dual Play / Drawer / Stats / Lock / Language ----
+    // ---- Decoder / Aspect / Crop / Pin / Mini / Dual Play / Drawer / Stats / Lock / Language ----
     private void CmbAspect_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressUiEvents || _player == null) return;
@@ -588,6 +681,18 @@ public partial class MainWindow : Window
             _storage.Data.Settings.AspectRatio = ratio;
             _storage.Save();
             ShowToast($"Aspect: {ratio}");
+        }
+    }
+
+    private void CmbCrop_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressUiEvents || _player == null) return;
+        if (CmbCrop.SelectedItem is ComboBoxItem item && item.Tag is string crop)
+        {
+            _player.SetCropGeometry(crop);
+            _storage.Data.Settings.CropGeometry = crop;
+            _storage.Save();
+            ShowToast($"Crop: {crop}");
         }
     }
 
@@ -608,6 +713,40 @@ public partial class MainWindow : Window
     private void CycleDecoder()
     {
         CmbDecoder.SelectedIndex = (CmbDecoder.SelectedIndex + 1) % CmbDecoder.Items.Count;
+    }
+
+    private void BtnPinTop_Click(object sender, RoutedEventArgs e)
+    {
+        Topmost = !Topmost;
+        _storage.Data.Settings.AlwaysOnTop = Topmost;
+        _storage.Save();
+        ShowToast(Topmost ? "Always on Top: ON" : "Always on Top: OFF");
+    }
+
+    private void BtnMini_Click(object sender, RoutedEventArgs e)
+    {
+        _isMiniMode = !_isMiniMode;
+        if (_isMiniMode)
+        {
+            _prevWidth = Width;
+            _prevHeight = Height;
+            _prevLeft = Left;
+            _prevTop = Top;
+            DrawerCol.Width = new GridLength(0);
+            _isDrawerOpen = false;
+            Width = 480;
+            Height = 290;
+            Topmost = true;
+            ShowToast("Mini Player");
+        }
+        else
+        {
+            Width = _prevWidth > 0 ? _prevWidth : 1360;
+            Height = _prevHeight > 0 ? _prevHeight : 790;
+            Left = _prevLeft;
+            Top = _prevTop;
+            Topmost = _storage.Data.Settings.AlwaysOnTop;
+        }
     }
 
     private void BtnDualPlay_Click(object sender, RoutedEventArgs e)
@@ -658,7 +797,7 @@ public partial class MainWindow : Window
     private void BtnDrawer_Click(object sender, RoutedEventArgs e)
     {
         _isDrawerOpen = !_isDrawerOpen;
-        DrawerCol.Width = _isDrawerOpen ? new GridLength(310) : new GridLength(0);
+        DrawerCol.Width = _isDrawerOpen ? new GridLength(320) : new GridLength(0);
     }
 
     private void BtnStats_Click(object sender, RoutedEventArgs e)
@@ -702,16 +841,64 @@ public partial class MainWindow : Window
             WindowStyle = WindowStyle.None;
             WindowState = WindowState.Maximized;
             TopBar.Visibility = Visibility.Collapsed;
+            _idleTimer.Start();
         }
         else
         {
+            _idleTimer.Stop();
             WindowStyle = _prevStyle;
             WindowState = _prevState;
             TopBar.Visibility = Visibility.Visible;
+            BottomBar.Visibility = Visibility.Visible;
         }
     }
 
-    // ---- Tracks, Subtitle & Equalizer ----
+    // ---- Chapters ----
+    private void BtnPrevChapter_Click(object sender, RoutedEventArgs e) => _player.PreviousChapter();
+    private void BtnNextChapter_Click(object sender, RoutedEventArgs e) => _player.NextChapter();
+
+    // ---- Video Color Filters ----
+    private void VideoAdjust_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressUiEvents || _player == null) return;
+        _player.ApplyVideoAdjustments(
+            ChkVideoAdjust.IsChecked == true,
+            (float)SldBrightness.Value,
+            (float)SldContrast.Value,
+            (float)SldSaturation.Value,
+            (float)SldHue.Value,
+            (float)SldGamma.Value);
+    }
+
+    private void BtnColorPreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string preset) return;
+        _suppressUiEvents = true;
+        switch (preset)
+        {
+            case "Cinema":
+                ChkVideoAdjust.IsChecked = true;
+                SldBrightness.Value = 0.96; SldContrast.Value = 1.18; SldSaturation.Value = 1.12; SldHue.Value = 0; SldGamma.Value = 1.05;
+                break;
+            case "Vivid":
+                ChkVideoAdjust.IsChecked = true;
+                SldBrightness.Value = 1.05; SldContrast.Value = 1.25; SldSaturation.Value = 1.45; SldHue.Value = 0; SldGamma.Value = 1.0;
+                break;
+            case "BW":
+                ChkVideoAdjust.IsChecked = true;
+                SldBrightness.Value = 1.0; SldContrast.Value = 1.2; SldSaturation.Value = 0.0; SldHue.Value = 0; SldGamma.Value = 1.0;
+                break;
+            default:
+                ChkVideoAdjust.IsChecked = false;
+                SldBrightness.Value = 1.0; SldContrast.Value = 1.0; SldSaturation.Value = 1.0; SldHue.Value = 0; SldGamma.Value = 1.0;
+                break;
+        }
+        _suppressUiEvents = false;
+        VideoAdjust_Changed(sender, e);
+        ShowToast($"Color: {preset}");
+    }
+
+    // ---- Tracks, Audio Delay, Subtitle & Equalizer ----
     private void BtnRefreshTracks_Click(object sender, RoutedEventArgs e)
     {
         RefreshTrackLists();
@@ -726,6 +913,15 @@ public partial class MainWindow : Window
             _player.SetAudioTrack(track.Id);
             ShowToast($"Audio: {track.Name}");
         }
+    }
+
+    private void SldAudioDelay_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_suppressUiEvents || _player == null) return;
+        long ms = (long)SldAudioDelay.Value;
+        _player.SetAudioDelayMs(ms);
+        _storage.Data.Settings.AudioDelayMs = ms;
+        LblAudioDelay.Text = $"Audio Delay (ms): {ms}";
     }
 
     private void CmbSubTracks_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -953,6 +1149,7 @@ public partial class MainWindow : Window
         _storage.Save();
         _uiTimer.Stop();
         _sleepTimer.Stop();
+        _idleTimer.Stop();
         _player.Dispose();
     }
 }
