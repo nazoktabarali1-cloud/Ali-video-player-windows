@@ -4,6 +4,11 @@ using LibVLCSharp.Shared;
 
 namespace AliPlayer.Services;
 
+public record TrackInfo(int Id, string Name)
+{
+    public override string ToString() => Name;
+}
+
 public class PlayerService : IDisposable
 {
     public LibVLC LibVlc { get; private set; }
@@ -17,6 +22,8 @@ public class PlayerService : IDisposable
     public long? RepeatA { get; set; }
     public long? RepeatB { get; set; }
 
+    public event Action? PrimaryEnded;
+
     public PlayerService(AppSettings settings)
     {
         LibVlc = CreateLibVlc(settings);
@@ -24,6 +31,7 @@ public class PlayerService : IDisposable
         SecondaryPlayer = new MediaPlayer(LibVlc);
         Equalizer = new Equalizer();
         PrimaryPlayer.SetEqualizer(Equalizer);
+        PrimaryPlayer.EndReached += (_, _) => PrimaryEnded?.Invoke();
     }
 
     private static LibVLC CreateLibVlc(AppSettings settings)
@@ -65,6 +73,7 @@ public class PlayerService : IDisposable
         var oldPath = CurrentPath;
         var oldPos = PrimaryPlayer.Time;
         var wasPlaying = PrimaryPlayer.IsPlaying;
+        var oldRatio = PrimaryPlayer.AspectRatio;
 
         PrimaryPlayer.Stop();
         SecondaryPlayer.Stop();
@@ -76,6 +85,8 @@ public class PlayerService : IDisposable
         PrimaryPlayer = new MediaPlayer(LibVlc);
         SecondaryPlayer = new MediaPlayer(LibVlc);
         PrimaryPlayer.SetEqualizer(Equalizer);
+        PrimaryPlayer.AspectRatio = oldRatio;
+        PrimaryPlayer.EndReached += (_, _) => PrimaryEnded?.Invoke();
 
         if (!string.IsNullOrEmpty(oldPath))
         {
@@ -111,6 +122,30 @@ public class PlayerService : IDisposable
             CurrentPath = pathOrUrl;
 
         player.Play(media);
+    }
+
+    public List<TrackInfo> GetAudioTracks()
+    {
+        var list = new List<TrackInfo>();
+        foreach (var t in PrimaryPlayer.AudioTrackDescription)
+            list.Add(new TrackInfo(t.Id, string.IsNullOrWhiteSpace(t.Name) ? $"Track {t.Id}" : t.Name));
+        return list;
+    }
+
+    public List<TrackInfo> GetSubtitleTracks()
+    {
+        var list = new List<TrackInfo>();
+        foreach (var t in PrimaryPlayer.SpuDescription)
+            list.Add(new TrackInfo(t.Id, string.IsNullOrWhiteSpace(t.Name) ? $"Sub {t.Id}" : t.Name));
+        return list;
+    }
+
+    public void SetAudioTrack(int id) => PrimaryPlayer.SetAudioTrack(id);
+    public void SetSubtitleTrack(int id) => PrimaryPlayer.SetSpu(id);
+
+    public void SetAspectRatio(string ratio)
+    {
+        PrimaryPlayer.AspectRatio = ratio == "Auto" ? null : ratio;
     }
 
     public bool LoadSubtitle(string subtitlePath)
