@@ -52,25 +52,51 @@ jobs:
             exit 1
           }
 
-      - name: Package Portable ZIP
+      - name: Build Setup.exe with Inno Setup
         shell: pwsh
         run: |
-          $version = "v1.0.$env:GITHUB_RUN_NUMBER"
-          "RELEASE_TAG=$version" >> $env:GITHUB_ENV
-          Compress-Archive -Path ./publish/* -DestinationPath "./AliPlayer-Windows-x64-$version.zip" -Force
+          $version = "1.0.$env:GITHUB_RUN_NUMBER"
+          "RELEASE_TAG=v$version" >> $env:GITHUB_ENV
 
-      - name: Upload Artifact
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            Write-Host "Installing Inno Setup..." -ForegroundColor Yellow
+            choco install innosetup -y --no-progress
+          }
+          if (-not (Test-Path $iscc)) {
+            $cmd = Get-Command iscc -ErrorAction SilentlyContinue
+            if ($cmd) { $iscc = $cmd.Source }
+          }
+          if (-not (Test-Path $iscc)) {
+            Write-Host "========================================" -ForegroundColor Red
+            Write-Host "BUILD ERROR SUMMARY: ISCC.exe (Inno Setup) not found." -ForegroundColor Red
+            Write-Host "========================================" -ForegroundColor Red
+            exit 1
+          }
+
+          New-Item -ItemType Directory -Path "./installer-output" -Force | Out-Null
+          & $iscc "/DAppVersion=$version" "installer/AliPlayer.iss" 2>&1 | Tee-Object -FilePath iscc.log
+
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "========================================" -ForegroundColor Red
+            Write-Host "BUILD ERROR SUMMARY (INNO SETUP FAILED):" -ForegroundColor Red
+            Get-Content iscc.log | Select-Object -Last 25
+            Write-Host "========================================" -ForegroundColor Red
+            exit 1
+          }
+
+      - name: Upload Setup Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AliPlayer-Windows-x64
-          path: ./AliPlayer-Windows-x64-*.zip
+          name: AliPlayer-Setup-x64
+          path: ./installer-output/AliPlayer-Setup-x64-*.exe
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: Ali Player Windows ${{ env.RELEASE_TAG }}
-          files: ./AliPlayer-Windows-x64-*.zip
+          files: ./installer-output/AliPlayer-Setup-x64-*.exe
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
